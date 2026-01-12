@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Private Chat Server</title>
+<style>
+body {
+    margin: 0;
+    font-family: "Segoe UI", sans-serif;
+    background: linear-gradient(135deg, #1a1a1a, #2e2e2e, #1c1c1c);
+    color: white;
+    height: 100vh;
+    display: flex;
+}
+.users-list {
+    width: 220px;
+    background: rgba(40, 44, 52, 0.9);
+    display: flex;
+    flex-direction: column;
+    padding: 10px;
+    overflow-y: auto;
+    border-right: 1px solid rgba(255,255,255,0.1);
+}
+.user {
+    padding: 8px 12px;
+    margin-bottom: 5px;
+    border-radius: 10px;
+    cursor: pointer;
+    background: rgba(255,255,255,0.05);
+}
+.user.you {
+    background: rgba(40, 200, 80, 0.3);
+}
+.user.active {
+    border: 2px solid #28a745;
+}
+.chat-section {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+.server-header {
+    background: rgba(40, 44, 52, 0.8);
+    padding: 15px;
+    font-size: 1.5rem;
+    font-weight: bold;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.chat-area {
+    flex: 1;
+    padding: 15px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.message {
+    max-width: 70%;
+    padding: 10px 15px;
+    border-radius: 15px;
+    word-wrap: break-word;
+    display: inline-block;
+    clear: both;
+}
+.message.you {
+    background: linear-gradient(135deg, #28a745, #218838);
+    color: white;
+    align-self: flex-end;
+    border-bottom-right-radius: 0;
+}
+.message.other {
+    background: linear-gradient(135deg, #444, #666);
+    color: white;
+    align-self: flex-start;
+    border-bottom-left-radius: 0;
+}
+.input-area {
+    display: flex;
+    border-top: 1px solid rgba(255,255,255,0.1);
+    padding: 10px;
+    background: rgba(40,44,52,0.8);
+}
+.input-area input[type="text"] {
+    flex: 1;
+    border-radius: 15px;
+    border: none;
+    padding: 10px 15px;
+    background: rgba(255,255,255,0.1);
+    color: white;
+}
+.input-area input[type="file"] {
+    display: none;
+}
+.input-area button {
+    margin-left: 10px;
+    padding: 10px 15px;
+    border-radius: 15px;
+    border: none;
+    background: linear-gradient(135deg, #28a745, #218838);
+    color: white;
+    cursor: pointer;
+}
+.input-area button:hover {
+    transform: scale(1.05);
+}
+</style>
+</head>
+<body>
+
+<div class="users-list" id="usersList"></div>
+
+<div class="chat-section">
+    <div class="server-header">
+        <span id="chatTitle">Public Server</span>
+        <button id="changeUsername" style="padding:5px 10px;border-radius:10px;font-size:0.9rem;background:linear-gradient(135deg,#ffc107,#ff9800);border:none;cursor:pointer;">Change Username</button>
+    </div>
+
+    <div class="chat-area" id="chatArea"></div>
+
+    <div class="input-area">
+        <input type="text" id="messageInput" placeholder="Type a message..." />
+        <input type="file" id="imageInput" accept="image/png, image/jpeg">
+        <input type="file" id="fileInput">
+        <button id="imageButton">Send Image</button>
+        <button id="fileButton">Send File</button>
+        <button id="sendButton">Send</button>
+    </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+<script>
+const firebaseConfig = {
+    apiKey: "YOUR_API_KEY",
+    authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+    databaseURL: "https://YOUR_PROJECT_ID.firebaseio.com",
+    projectId: "YOUR_PROJECT_ID",
+    storageBucket: "YOUR_PROJECT_ID.appspot.com",
+    messagingSenderId: "SENDER_ID",
+    appId: "APP_ID"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+const storage = firebase.storage();
+
+let username = localStorage.getItem("username") || "";
+if(!username) {
+    while(!username) {
+        username = prompt("Enter your username:");
+        if(!username || username.trim()==='') username='';
+    }
+    localStorage.setItem("username", username);
+}
+
+const chatArea = document.getElementById('chatArea');
+const messageInput = document.getElementById('messageInput');
+const sendButton = document.getElementById('sendButton');
+const imageInput = document.getElementById('imageInput');
+const imageButton = document.getElementById('imageButton');
+const fileInput = document.getElementById('fileInput');
+const fileButton = document.getElementById('fileButton');
+const changeUsernameButton = document.getElementById('changeUsername');
+const usersList = document.getElementById('usersList');
+const chatTitle = document.getElementById('chatTitle');
+
+let currentChat = "public";
+
+// --- Local Storage ---
+function saveLocalMessages() {
+    const allMessages = [...document.querySelectorAll('.message')].map(m=>{
+        return {content:m.dataset.raw, username:m.dataset.user, chatId:m.dataset.chat, type:m.dataset.type};
+    });
+    localStorage.setItem("chatMessages", JSON.stringify(allMessages));
+}
+
+function loadLocalMessages() {
+    const saved = localStorage.getItem("chatMessages");
+    if(!saved) return;
+    const messages = JSON.parse(saved);
+    chatArea.innerHTML = "";
+    messages.forEach(msg=>{
+        if(msg.chatId===currentChat) addMessage(msg.content, msg.username, msg.chatId, msg.type);
+    });
+}
+
+// --- Add Message ---
+function addMessage(content, user, chatId, type='text') {
+    const messageDiv = document.createElement('div');
+    messageDiv.classList.add('message');
+    messageDiv.dataset.user = user;
+    messageDiv.dataset.raw = content;
+    messageDiv.dataset.chat = chatId;
+    messageDiv.dataset.type = type;
+
+    if(user===username) messageDiv.classList.add('you');
+    else messageDiv.classList.add('other');
+
+    if(type==='file') {
+        const userLabel = document.createElement('b');
+        userLabel.textContent = user + ": ";
+        const link = document.createElement('a');
+        link.href = content;
+        link.target = "_blank";
+        link.textContent = content.split('/').pop();
+        messageDiv.appendChild(userLabel);
+        messageDiv.appendChild(link);
+    } else if(type==='image') {
+        messageDiv.innerHTML = `<b>${user}:</b> ${content}`;
+    } else {
+        messageDiv.innerHTML = `<b>${user}:</b> ${content}`;
+    }
+
+    chatArea.appendChild(messageDiv);
+    chatArea.scrollTop = chatArea.scrollHeight;
+    saveLocalMessages();
+}
+
+loadLocalMessages();
+
+// --- Users List ---
+function updateUsersList() {
+    db.ref('messages').once('value', snapshot=>{
+        const allUsers = new Set(["public"]);
+        snapshot.forEach(child=>{
+            allUsers.add(child.val().username);
+        });
+        usersList.innerHTML = "";
+        allUsers.forEach(u=>{
+            const div = document.createElement('div');
+            div.classList.add('user');
+            if(u===username) div.classList.add('you');
+            if(u===currentChat) div.classList.add('active');
+            div.textContent = u;
+            div.addEventListener('click', ()=>{
+                currentChat = u;
+                chatTitle.textContent = u==="public"?"Public Server":u;
+                loadLocalMessages();
+                updateUsersList();
+            });
+            usersList.appendChild(div);
+        });
+    });
+}
+
+updateUsersList();
+
+// --- Send Text ---
+sendButton.addEventListener('click', ()=>{
+    const text = messageInput.value.trim();
+    if(!text) return;
+    const msgObj = { type:'text', content:text, username:username, time:Date.now(), chatId:currentChat };
+    db.ref('messages').push(msgObj);
+    messageInput.value='';
+});
+messageInput.addEventListener('keypress', e=>{ if(e.key==='Enter') sendButton.click(); });
+
+// --- Send Image ---
+imageButton.addEventListener('click', ()=> imageInput.click());
+imageInput.addEventListener('change', e=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = event=>{
+        const msgObj = { type:'image', content:`<img src="${event.target.result}" style="max-width:200px;border-radius:10px;">`, username:username, time:Date.now(), chatId:currentChat };
+        db.ref('messages').push(msgObj);
+    }
+    reader.readAsDataURL(file);
+    imageInput.value='';
+});
+
+// --- Send File ---
+fileButton.addEventListener('click', ()=> fileInput.click());
+fileInput.addEventListener('change', e=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    const storageRef = storage.ref('files/'+Date.now()+'_'+file.name);
+    const uploadTask = storageRef.put(file);
+    uploadTask.on('state_changed', null,
+        error=> alert("Upload failed: "+error),
+        ()=>{
+            uploadTask.snapshot.ref.getDownloadURL().then(url=>{
+                const msgObj = { type:'file', content:url, username:username, time:Date.now(), chatId:currentChat };
+                db.ref('messages').push(msgObj);
+            });
+        }
+    );
+    fileInput.value='';
+});
+
+// --- Receive Messages ---
+db.ref('messages').on('child_added', snapshot=>{
+    const msg = snapshot.val();
+    if(msg.chatId===currentChat) addMessage(msg.content, msg.username, msg.chatId, msg.type);
+    updateUsersList();
+});
+
+// --- Change Username ---
+changeUsernameButton.addEventListener('click', ()=>{
+    const newUsername = prompt("Enter new username:", username);
+    if(newUsername && newUsername.trim()!==''){
+        username=newUsername;
+        localStorage.setItem("username", username);
+        updateUsersList();
+        alert(`Username changed to: ${username}`);
+    }
+});
+</script>
+
+</body>
+</html>

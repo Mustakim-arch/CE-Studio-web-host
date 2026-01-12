@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CE Studio - Payment</title>
+<style>
+body {
+    margin: 0;
+    height: 100vh;
+    background: linear-gradient(135deg, #1a1a1a, #2e2e2e, #1c1c1c);
+    font-family: "Segoe UI", sans-serif;
+    color: white;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+}
+.container {
+    background: rgba(255, 255, 255, 0.05);
+    backdrop-filter: blur(10px);
+    border-radius: 20px;
+    padding: 40px 30px;
+    width: 90%;
+    max-width: 600px;
+    box-shadow: 0 8px 25px rgba(0,0,0,0.3);
+    border: 1px solid rgba(255,255,255,0.1);
+    text-align: center;
+}
+h1 { margin-bottom: 20px; }
+#paypal-button-container { margin-top: 20px; }
+#server-id-container { margin-top: 20px; display: none; }
+#server-id {
+    font-weight: bold;
+    padding: 10px;
+    background: rgba(255,255,255,0.1);
+    border-radius: 10px;
+    width: 100%;
+    user-select: all;
+}
+.copy-button {
+    margin-top: 10px;
+    padding: 10px 15px;
+    border-radius: 10px;
+    border: none;
+    background: linear-gradient(135deg, #007bff, #3399ff);
+    color: white;
+    cursor: pointer;
+}
+.copy-button:hover { transform: scale(1.05); }
+</style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Complete Your Payment</h1>
+    <p>Pay for your CE Studio server to get full access.</p>
+
+    <!-- PayPal Smart Button -->
+    <div id="paypal-button-container"></div>
+
+    <!-- Server ID display -->
+    <div id="server-id-container">
+        <p>Your Public Server Link:</p>
+        <input type="text" id="server-id" readonly>
+        <button class="copy-button" onclick="copyServerID()">Copy Link</button>
+    </div>
+</div>
+
+<!-- PayPal SDK -->
+<script src="https://www.paypal.com/sdk/js?client-id=AUqCY5-5TmA7xbB4rGqJ2KnkkIPqT7E15zL38XtszfS5nyUM-RNse2SyajtrQGkgJZpuWpbvlJISKuWm&currency=USD"></script>
+
+<script>
+// Generate long or short server ID
+function generateServerID() {
+    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const min = 8;
+    const max = 25;
+    const length = Math.floor(Math.random() * (max - min + 1)) + min;
+
+    let id = "";
+    for (let i = 0; i < length; i++) {
+        id += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return id;
+}
+
+// Copy server link
+function copyServerID() {
+    const input = document.getElementById('server-id');
+    input.select();
+    navigator.clipboard.writeText(input.value).then(() => {
+        alert("Server link copied!");
+    });
+}
+
+// PayPal
+paypal.Buttons({
+    style: { layout: 'vertical', color: 'gold', shape: 'pill', label: 'pay' },
+
+    createOrder: function(data, actions) {
+        return actions.order.create({
+            purchase_units: [{ amount: { value: '105.00' } }]
+        });
+    },
+
+    onApprove: function(data, actions) {
+        return actions.order.capture().then(function(details) {
+            alert('Payment completed by ' + details.payer.name.given_name + '!');
+
+            // generate ID
+            const id = generateServerID();
+
+            // FINAL URL FORMAT YOU WANT
+            const link = `https://cestudio.net/server/${id}`;
+
+            // show link
+            document.getElementById('server-id').value = link;
+            document.getElementById('server-id-container').style.display = 'block';
+        });
+    },
+
+    onCancel: function() { alert('Payment was cancelled.'); },
+    onError: function(err) { alert('Payment error. Please try again.'); }
+
+}).render('#paypal-button-container');
+</script>
+
+</body>
+</html>
